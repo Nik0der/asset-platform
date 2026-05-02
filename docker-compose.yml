@@ -1,0 +1,60 @@
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: asset_platform_minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: asset_platform_minio_init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 5;
+      mc alias set local http://minio:9000 minioadmin minioadmin;
+      mc mb --ignore-existing local/asset-platform-files;
+      mc anonymous set none local/asset-platform-files;
+      exit 0;
+      "
+
+  backend:
+    build:
+      context: ./backend
+    container_name: asset_platform_backend
+    ports:
+      - "8000:8000"
+    depends_on:
+      - minio
+      - minio-init
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DATA_DIR=/data
+      - S3_ENDPOINT_URL=http://minio:9000
+      - S3_ACCESS_KEY=minioadmin
+      - S3_SECRET_KEY=minioadmin
+      - S3_BUCKET=asset-platform-files
+      - S3_REGION=us-east-1
+    volumes:
+      - backend_data:/data
+
+  frontend:
+    build:
+      context: ./web
+    container_name: asset_platform_frontend
+    ports:
+      - "5175:5175"
+    depends_on:
+      - backend
+
+volumes:
+  minio_data:
+  backend_data:
